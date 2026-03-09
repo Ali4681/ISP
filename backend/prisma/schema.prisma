@@ -1,0 +1,558 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConnectionType {
+  STATIC
+  DYNAMIC
+  PPPOE
+}
+
+enum ClientStatus {
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum ServiceType {
+  PREPAID
+  POSTPAID
+}
+
+enum DurationType {
+  HALF_MONTHLY
+  MONTHLY
+  QUARTERLY
+  HALF_ANNUAL
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  OVERDUE
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  ONLINE
+}
+
+enum UserRole {
+  WSP_ADMIN
+  SUB_ADMIN
+  POS_MANAGER
+  CLIENT
+}
+
+enum Capability {
+  // POS Management
+  POS_CREATE
+  POS_READ
+  POS_UPDATE
+  POS_DELETE
+  
+  // Client Management
+  CLIENTS_CREATE
+  CLIENTS_READ
+  CLIENTS_UPDATE
+  CLIENTS_ACTIVATE
+  CLIENTS_SUSPEND
+  CLIENTS_TERMINATE
+  CLIENTS_CONNECTION_TYPE_UPDATE
+  CLIENTS_STATIC_IP_ASSIGN
+  CLIENTS_STATIC_IP_RELEASE
+  
+  // Subscription Management
+  SUBSCRIPTIONS_CREATE
+  SUBSCRIPTIONS_READ
+  SUBSCRIPTIONS_UPDATE
+  SUBSCRIPTIONS_TERMINATE
+  SUBSCRIPTIONS_RENEW
+  SUBSCRIPTIONS_UPGRADE
+  USAGE_LOGS_CREATE
+  USAGE_LOGS_READ
+  
+  // Financial Management
+  INVOICES_CREATE
+  INVOICES_READ
+  INVOICES_CANCEL
+  PAYMENTS_CREATE
+  PAYMENTS_READ
+  
+  // Service Plan Management
+  SERVICE_PLANS_CREATE
+  SERVICE_PLANS_READ
+  SERVICE_PLANS_UPDATE
+  SERVICE_PLANS_DELETE
+  
+  // Static IP Management
+  STATIC_IP_CREATE
+  STATIC_IP_READ
+  STATIC_IP_UPDATE
+  STATIC_IP_DELETE
+  
+  // Bandwidth Pool Management
+  BANDWIDTH_POOL_READ
+  BANDWIDTH_POOL_UPDATE
+  
+  // User Management
+  USERS_CREATE
+  USERS_READ
+  USERS_UPDATE
+  USERS_ACTIVATE
+  USERS_DEACTIVATE
+  
+  // PPPoE Requests
+  PPPOE_REQUESTS_CREATE
+  PPPOE_REQUESTS_READ
+  PPPOE_REQUESTS_APPROVE
+  PPPOE_REQUESTS_REJECT
+  
+  // Audit & Reports
+  AUDIT_LOGS_READ
+  SUSPENSION_HISTORY_READ
+}
+
+enum IpStatus {
+  AVAILABLE
+  ASSIGNED
+  RESERVED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum SuspensionReason {
+  NON_PAYMENT
+  VIOLATION
+  MAINTENANCE
+  OTHER
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  SUSPEND
+  REACTIVATE
+  PAYMENT
+  UPGRADE
+}
+
+enum EntityType {
+  USER
+  POS
+  CLIENT
+  STATIC_IP_POOL
+  SERVICE_PLAN
+  SUBSCRIPTION
+  INVOICE
+  PAYMENT
+  BANDWIDTH_POOL
+  PPPOE_CHANGE_REQUEST
+  PASSWORD_CHANGE_REQUEST
+  USAGE_LOG
+  SUSPENSION_HISTORY
+  AUDIT_LOG
+  NOTIFICATION
+}
+
+enum NotificationType {
+  ALERT
+  PAYMENT_WARNING
+  BANDWIDTH_WARNING
+}
+
+enum NotificationChannel {
+  TELEGRAM
+  FIREBASE
+  BOTH
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id           String      @id @default(uuid()) @db.Uuid
+  username     String      @unique
+  email        String      @unique
+  passwordHash String      @map("password_hash")
+  role         UserRole
+  capabilities Capability[] @default([])
+  posId        String?     @map("pos_id") @db.Uuid
+  clientId     String?     @unique @map("client_id") @db.Uuid
+  isActive         Boolean     @default(true) @map("is_active")
+  lastLogin        DateTime?   @map("last_login")
+  passwordChangedAt DateTime?  @map("password_changed_at")
+  telegramChatId   String?     @map("telegram_chat_id")
+  firebaseToken    String?     @map("firebase_token")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  pos                    POS?                 @relation(fields: [posId], references: [id])
+  client                 Client?              @relation(fields: [clientId], references: [id])
+  auditLogs              AuditLog[]
+  suspensionsSuspended   SuspensionHistory[]  @relation("SuspendedBy")
+  suspensionsReactivated SuspensionHistory[]  @relation("ReactivatedBy")
+  pppoeRequestsRequested PppoeChangeRequest[] @relation("RequestedBy")
+  pppoeRequestsApproved  PppoeChangeRequest[] @relation("ApprovedBy")
+  passwordChangeRequests  PasswordChangeRequest[] @relation("PasswordChangeUser")
+  passwordChangeRequested PasswordChangeRequest[] @relation("PasswordChangeRequestedBy")
+  passwordChangeApproved  PasswordChangeRequest[] @relation("PasswordChangeApprovedBy")
+  packageUpgradeRequested PackageUpgradeRequest[] @relation("PackageUpgradeRequestedBy")
+  packageUpgradeApproved  PackageUpgradeRequest[] @relation("PackageUpgradeApprovedBy")
+  paymentsReceived       Payment[]            @relation("PaymentReceivedBy")
+  settingsUpdated        Settings[]           @relation("SettingsUpdatedBy")
+  notifications          Notification[]        @relation("Notifications")
+
+  @@map("users")
+}
+
+model POS {
+  id                     String   @id @default(uuid()) @db.Uuid
+  name                   String
+  location               String
+  contactPhone           String?  @map("contact_phone")
+  allocatedBandwidthMbps Decimal  @map("allocated_bandwidth_mbps") @db.Decimal(10, 2)
+  currentUsageMbps       Decimal  @default(0) @map("current_usage_mbps") @db.Decimal(10, 2)
+  isActive               Boolean  @default(true) @map("is_active")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  clients  Client[]
+  managers User[]
+  ipPool   StaticIpPool[]
+
+  @@map("pos")
+}
+
+model Client {
+  id             String         @id @default(uuid()) @db.Uuid
+  posId          String         @map("pos_id") @db.Uuid
+  fullName       String         @map("full_name")
+  phone          String
+  email          String         @unique
+  address        String
+  nationalId     String?        @map("national_id")
+  connectionType ConnectionType @map("connection_type")
+
+  pppoeUsername String?      @unique @map("pppoe_username")
+  pppoePassword String?      @map("pppoe_password")
+  status        ClientStatus @default(ACTIVE)
+
+  accountBalance   Decimal  @default(0) @map("account_balance") @db.Decimal(10, 2)
+  autoRenewEnabled Boolean  @default(true) @map("auto_renew_enabled")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  pos           POS            @relation(fields: [posId], references: [id])
+  subscriptions Subscription[]
+  invoices      Invoice[]
+
+  staticIp          StaticIpPool?
+  suspensionHistory SuspensionHistory[]
+  pppoeRequests     PppoeChangeRequest[]
+  packageUpgradeRequests PackageUpgradeRequest[]
+
+  user User?
+
+  @@map("clients")
+}
+
+model StaticIpPool {
+  id           String  @id @default(uuid()) @db.Uuid
+  posId        String  @map("pos_id") @db.Uuid
+  ipAddress    String  @unique @map("ip_address")
+  subnetMask   String  @map("subnet_mask")
+  gateway      String
+  dnsPrimary   String? @map("dns_primary")
+  dnsSecondary String? @map("dns_secondary")
+
+  status IpStatus @default(AVAILABLE)
+
+  clientId   String?   @unique @map("client_id") @db.Uuid
+  assignedAt DateTime? @map("assigned_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  pos    POS     @relation(fields: [posId], references: [id])
+  client Client? @relation(fields: [clientId], references: [id])
+
+  @@map("static_ip_pool")
+}
+
+model ServicePlan {
+  id                String       @id @default(uuid()) @db.Uuid
+  planName          String       @map("plan_name")
+  serviceType       ServiceType  @map("service_type")
+  durationType      DurationType @map("duration_type")
+  durationDays      Int          @map("duration_days")
+  cost              Decimal      @db.Decimal(10, 2)
+  downloadSpeedMbps Decimal      @map("download_speed_mbps") @db.Decimal(10, 2)
+  uploadSpeedMbps   Decimal      @map("upload_speed_mbps") @db.Decimal(10, 2)
+  dataCapacityGb    Int?         @map("data_capacity_gb")
+  isActive          Boolean      @default(true) @map("is_active")
+  description       String?
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+  currentPlanUpgradeRequests   PackageUpgradeRequest[] @relation("CurrentPlanUpgradeRequests")
+  requestedPlanUpgradeRequests PackageUpgradeRequest[] @relation("RequestedPlanUpgradeRequests")
+
+  @@map("service_plans")
+}
+
+model Subscription {
+  id       String @id @default(uuid()) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  planId   String @map("plan_id") @db.Uuid
+
+  startDate              DateTime           @map("start_date")
+  endDate                DateTime           @map("end_date")
+  status                 SubscriptionStatus @default(ACTIVE)
+  isAutoRenewed          Boolean            @default(false) @map("is_auto_renewed")
+  bandwidthAllocatedMbps Decimal            @map("bandwidth_allocated_mbps") @db.Decimal(10, 2)
+  originalBandwidthMbps  Decimal?           @map("original_bandwidth_mbps") @db.Decimal(10, 2)
+
+  upgradedToSubscriptionId String?  @unique @map("upgraded_to_subscription_id") @db.Uuid
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  client                   Client        @relation(fields: [clientId], references: [id])
+  plan                     ServicePlan   @relation(fields: [planId], references: [id])
+  invoices                 Invoice[]
+  usageLogs                UsageLog[]
+  upgradedToSubscription   Subscription? @relation("SubscriptionUpgrade", fields: [upgradedToSubscriptionId], references: [id])
+  upgradedFromSubscription Subscription? @relation("SubscriptionUpgrade")
+  packageUpgradeRequests   PackageUpgradeRequest[]
+
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id             String  @id @default(uuid()) @db.Uuid
+  clientId       String  @map("client_id") @db.Uuid
+  subscriptionId String? @map("subscription_id") @db.Uuid
+  invoiceNumber  String  @unique @map("invoice_number")
+  amount         Decimal @db.Decimal(10, 2)
+
+  issueDate DateTime @map("issue_date")
+  dueDate   DateTime @map("due_date")
+
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  client       Client        @relation(fields: [clientId], references: [id])
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  payments     Payment[]
+
+  @@map("invoices")
+}
+
+model Payment {
+  id String @id @default(uuid()) @db.Uuid
+
+  invoiceId        String        @map("invoice_id") @db.Uuid
+  paymentReference String?       @map("payment_reference")
+  amountPaid       Decimal       @map("amount_paid") @db.Decimal(10, 2)
+  extraAmount      Decimal       @default(0) @map("extra_amount") @db.Decimal(10, 2)
+  paymentMethod    PaymentMethod @map("payment_method")
+  paymentDate      DateTime      @default(now()) @map("payment_date")
+  receivedBy       String?       @map("received_by") @db.Uuid
+  notes            String?
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  invoice        Invoice @relation(fields: [invoiceId], references: [id])
+  receivedByUser User?   @relation("PaymentReceivedBy", fields: [receivedBy], references: [id])
+
+  @@map("payments")
+}
+
+model BandwidthPool {
+  id                    String  @id @default(uuid()) @db.Uuid
+  totalWspBandwidthMbps Decimal @map("total_wsp_bandwidth_mbps") @db.Decimal(10, 2)
+
+  allocatedBandwidthMbps Decimal  @map("allocated_bandwidth_mbps") @db.Decimal(10, 2)
+  availableBandwidthMbps Decimal  @map("available_bandwidth_mbps") @db.Decimal(10, 2)
+  usagePercentage        Decimal  @map("usage_percentage") @db.Decimal(5, 2)
+  lastUpdated            DateTime @updatedAt @map("last_updated")
+
+  @@map("bandwidth_pool")
+}
+
+model PppoeChangeRequest {
+  id       String @id @default(uuid()) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+
+  currentUsername String        @map("current_username")
+  newUsername     String        @map("new_username")
+  newPassword     String        @map("new_password")
+  status          RequestStatus @default(PENDING)
+  reason          String?
+  requestedBy     String?       @map("requested_by") @db.Uuid
+  approvedBy      String?       @map("approved_by") @db.Uuid
+  requestedAt     DateTime      @default(now()) @map("requested_at")
+  processedAt     DateTime?     @map("processed_at")
+
+  client          Client @relation(fields: [clientId], references: [id])
+  requestedByUser User?  @relation("RequestedBy", fields: [requestedBy], references: [id])
+  approvedByUser  User?  @relation("ApprovedBy", fields: [approvedBy], references: [id])
+
+  @@map("pppoe_change_requests")
+}
+
+model PackageUpgradeRequest {
+  id                    String        @id @default(uuid()) @db.Uuid
+  subscriptionId        String        @map("subscription_id") @db.Uuid
+  clientId              String        @map("client_id") @db.Uuid
+  currentPlanId         String        @map("current_plan_id") @db.Uuid
+  requestedPlanId       String        @map("requested_plan_id") @db.Uuid
+  effectiveDate         DateTime?     @map("effective_date")
+  status                RequestStatus @default(PENDING)
+  reason                String?
+  requestedBy           String        @map("requested_by") @db.Uuid
+  approvedBy            String?       @map("approved_by") @db.Uuid
+  requestedAt           DateTime      @default(now()) @map("requested_at")
+  processedAt           DateTime?     @map("processed_at")
+  resultingSubscriptionId String?     @map("resulting_subscription_id") @db.Uuid
+
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+  client         Client       @relation(fields: [clientId], references: [id])
+  currentPlan    ServicePlan  @relation("CurrentPlanUpgradeRequests", fields: [currentPlanId], references: [id])
+  requestedPlan  ServicePlan  @relation("RequestedPlanUpgradeRequests", fields: [requestedPlanId], references: [id])
+  requestedByUser User        @relation("PackageUpgradeRequestedBy", fields: [requestedBy], references: [id])
+  approvedByUser  User?       @relation("PackageUpgradeApprovedBy", fields: [approvedBy], references: [id])
+
+  @@index([subscriptionId])
+  @@index([clientId])
+  @@index([status])
+  @@map("package_upgrade_requests")
+}
+
+model PasswordChangeRequest {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  newPasswordHash String       @map("new_password_hash")
+  status         RequestStatus @default(PENDING)
+  reason         String?
+  requestedBy    String?       @map("requested_by") @db.Uuid
+  approvedBy     String?       @map("approved_by") @db.Uuid
+  requestedAt    DateTime      @default(now()) @map("requested_at")
+  processedAt    DateTime?     @map("processed_at")
+
+  user            User  @relation("PasswordChangeUser", fields: [userId], references: [id])
+  requestedByUser User? @relation("PasswordChangeRequestedBy", fields: [requestedBy], references: [id])
+  approvedByUser  User? @relation("PasswordChangeApprovedBy", fields: [approvedBy], references: [id])
+
+  @@map("password_change_requests")
+}
+
+model UsageLog {
+  id             String  @id @default(uuid()) @db.Uuid
+  subscriptionId String  @map("subscription_id") @db.Uuid
+  downloadMb     Decimal @map("download_mb") @db.Decimal(15, 2)
+  uploadMb       Decimal @map("upload_mb") @db.Decimal(15, 2)
+
+  logDate   DateTime @map("log_date")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+
+  @@map("usage_logs")
+}
+
+model SuspensionHistory {
+  id               String           @id @default(uuid()) @db.Uuid
+  clientId         String           @map("client_id") @db.Uuid
+  suspensionReason SuspensionReason @map("suspension_reason")
+  reasonDetails    String?          @map("reason_details")
+  suspendedAt      DateTime         @map("suspended_at")
+  reactivatedAt    DateTime?        @map("reactivated_at")
+  suspendedBy      String?          @map("suspended_by") @db.Uuid
+  reactivatedBy    String?          @map("reactivated_by") @db.Uuid
+
+  client            Client @relation(fields: [clientId], references: [id])
+  suspendedByUser   User?  @relation("SuspendedBy", fields: [suspendedBy], references: [id])
+  reactivatedByUser User?  @relation("ReactivatedBy", fields: [reactivatedBy], references: [id])
+
+  @@map("suspension_history")
+}
+
+model AuditLog {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  userRole    UserRole    @map("user_role")
+  entityType  EntityType  @map("entity_type")
+  entityId    String?     @map("entity_id") @db.Uuid
+  action      AuditAction
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?     @map("ip_address")
+  userAgent   String?     @map("user_agent")
+  description String?
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model Settings {
+  id                String   @id @default(uuid()) @db.Uuid
+  key               String   @unique
+  value             String
+  description       String?
+  updatedBy         String?  @map("updated_by") @db.Uuid
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  updatedByUser User? @relation("SettingsUpdatedBy", fields: [updatedBy], references: [id])
+
+  @@map("settings")
+}
+
+model Notification {
+  id              String            @id @default(uuid()) @db.Uuid
+  type            NotificationType
+  channel         NotificationChannel @default(BOTH)
+  title           String
+  message         String
+  status          NotificationStatus @default(PENDING)
+  recipientId     String?           @map("recipient_id") @db.Uuid
+  recipientType   String?           @map("recipient_type")
+  telegramChatId  String?           @map("telegram_chat_id")
+  firebaseToken   String?           @map("firebase_token")
+  metadata        Json?
+  sentAt          DateTime?         @map("sent_at")
+  errorMessage    String?           @map("error_message")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  recipientUser User? @relation("Notifications", fields: [recipientId], references: [id])
+
+  @@map("notifications")
+}
